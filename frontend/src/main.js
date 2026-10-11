@@ -94,6 +94,16 @@ async function loadData() {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function shortId(id) { return id ? id.slice(-6) : ''; }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>\"']/g, character => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '\"': '&quot;',
+    "'": '&#39;'
+  })[character]);
+}
+
 function toDateTimeLocal(iso) {
   if (!iso) return '';
   try { return new Date(iso).toISOString().slice(0, 16); } catch { return ''; }
@@ -236,7 +246,7 @@ function renderTable(items, columns, resource) {
   const readOnly = ['myTicket', 'embeddedTicket'].includes(resource);
   const head = columns.map(c => `<th>${c.label}</th>`).join('') + (readOnly ? '' : '<th>Actions</th>');
   const rows = items.map(item => {
-    const cells = columns.map(c => `<td>${c.value(item)}</td>`).join('');
+    const cells = columns.map(c => `<td>${escapeHtml(c.value(item))}</td>`).join('');
     let actions = '';
     if (!readOnly) {
       if (resource === 'operators') {
@@ -264,11 +274,11 @@ function renderPassengerForm(item = null) {
   return `
     <div class="form-grid">
       <label>First name</label>
-      <input type="text" name="firstName" value="${item?.firstName || ''}" required />
+      <input type="text" name="firstName" value="${escapeHtml(item?.firstName)}" required />
       <label>Last name</label>
-      <input type="text" name="lastName" value="${item?.lastName || ''}" required />
+      <input type="text" name="lastName" value="${escapeHtml(item?.lastName)}" required />
       <label>Email</label>
-      <input type="email" name="email" value="${item?.email || ''}" />
+      <input type="email" name="email" value="${escapeHtml(item?.email)}" />
     </div>`;
 }
 
@@ -358,6 +368,22 @@ function renderAddDriverForm() {
     </div>`;
 }
 
+function renderEditDriverForm(driver = {}) {
+  const hiredAt = driver.hiredAt ? new Date(driver.hiredAt).toISOString().slice(0, 10) : '';
+  return `
+    <div class="form-grid">
+      <input type="hidden" name="driver-_id" value="${driver._id || ''}" />
+      <label>First name</label>
+      <input type="text" name="driver-firstName" value="${escapeHtml(driver.firstName || '')}" required />
+      <label>Last name</label>
+      <input type="text" name="driver-lastName" value="${escapeHtml(driver.lastName || '')}" required />
+      <label>License no.</label>
+      <input type="text" name="driver-licenseNumber" value="${escapeHtml(driver.licenseNumber || '')}" required />
+      <label>Hired at</label>
+      <input type="date" name="driver-hiredAt" value="${hiredAt}" />
+    </div>`;
+}
+
 // Single vehicle add form
 function renderAddVehicleForm() {
   const types = ['bus', 'tram', 'train', 'ferry', 'minibus', 'other'];
@@ -374,6 +400,25 @@ function renderAddVehicleForm() {
       </select>
       <label>Year</label>
       <input type="number" name="vehicle-productionYear" placeholder="2020" min="1900" max="2030" />
+    </div>`;
+}
+
+function renderEditVehicleForm(vehicle = {}) {
+  const types = ['bus', 'tram', 'train', 'ferry', 'minibus', 'other'];
+  return `
+    <div class="form-grid">
+      <input type="hidden" name="vehicle-_id" value="${vehicle._id || ''}" />
+      <label>Plate</label>
+      <input type="text" name="vehicle-registrationNumber" value="${escapeHtml(vehicle.registrationNumber || '')}" placeholder="ZG-1234-AB" style="text-transform:uppercase" required />
+      <label>Capacity</label>
+      <input type="number" name="vehicle-capacity" value="${vehicle.capacity ?? ''}" min="0" required />
+      <label>Type</label>
+      <select name="vehicle-vehicleType">
+        <option value="">Select type</option>
+        ${types.map(t => `<option value="${t}" ${vehicle.vehicleType === t ? 'selected' : ''}>${t}</option>`).join('')}
+      </select>
+      <label>Year</label>
+      <input type="number" name="vehicle-productionYear" value="${vehicle.productionYear ?? ''}" placeholder="2020" min="1900" max="2030" />
     </div>`;
 }
 
@@ -547,14 +592,22 @@ function renderModal() {
         <td>${d.firstName} ${d.lastName}</td>
         <td>${d.licenseNumber}</td>
         <td>${d.hiredAt ? new Date(d.hiredAt).toLocaleDateString() : '—'}</td>
-      </tr>`).join('') || '<tr><td colspan="3" class="empty">No drivers.</td></tr>';
+        <td class="actions compact-actions">
+          <button type="button" data-edit-driver="${d._id}" data-operator-id="${op._id}">Edit</button>
+          <button type="button" data-delete-driver="${d._id}" data-operator-id="${op._id}">Remove</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="4" class="empty">No drivers.</td></tr>';
     const vehicleRows = op.vehicles.map(v => `
       <tr>
         <td>${v.registrationNumber}</td>
         <td>${v.vehicleType || '—'}</td>
         <td>${v.capacity}</td>
         <td>${v.productionYear || '—'}</td>
-      </tr>`).join('') || '<tr><td colspan="4" class="empty">No vehicles.</td></tr>';
+        <td class="actions compact-actions">
+          <button type="button" data-edit-vehicle="${v._id}" data-operator-id="${op._id}">Edit</button>
+          <button type="button" data-delete-vehicle="${v._id}" data-operator-id="${op._id}">Remove</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="5" class="empty">No vehicles.</td></tr>';
     return `
       <div class="modal-overlay" id="modalOverlay">
         <div class="modal modal--wide">
@@ -569,9 +622,9 @@ function renderModal() {
               <span><strong>Tax ID:</strong> ${op.taxId}</span>
             </div>
             <div class="view-section-head">Drivers (${op.drivers.length})</div>
-            <table><thead><tr><th>Name</th><th>License</th><th>Hired</th></tr></thead><tbody>${driverRows}</tbody></table>
+            <table><thead><tr><th>Name</th><th>License</th><th>Hired</th><th>Actions</th></tr></thead><tbody>${driverRows}</tbody></table>
             <div class="view-section-head" style="margin-top:14px">Vehicles (${op.vehicles.length})</div>
-            <table><thead><tr><th>Plate</th><th>Type</th><th>Capacity</th><th>Year</th></tr></thead><tbody>${vehicleRows}</tbody></table>
+            <table><thead><tr><th>Plate</th><th>Type</th><th>Capacity</th><th>Year</th><th>Actions</th></tr></thead><tbody>${vehicleRows}</tbody></table>
           </div>
         </div>
       </div>`;
@@ -621,6 +674,52 @@ function renderModal() {
       </div>`;
   }
 
+  // Edit driver on existing operator
+  if (mode === 'editDriver') {
+    const op = state.operators.find(o => o._id === operatorId);
+    const driver = op?.drivers.find(d => d._id === item?._id) || item || {};
+    return `
+      <div class="modal-overlay" id="modalOverlay">
+        <div class="modal">
+          <div class="modal-head">
+            <h2>Edit Driver — ${op?.name || ''}</h2>
+            <button type="button" id="modalClose">✕</button>
+          </div>
+          <form id="editForm" class="modal-body">
+            ${renderEditDriverForm(driver)}
+            <p class="modal-error"></p>
+            <div class="modal-actions">
+              <button type="submit">Save Driver</button>
+              <button type="button" id="modalCancel">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+  }
+
+  // Edit vehicle on existing operator
+  if (mode === 'editVehicle') {
+    const op = state.operators.find(o => o._id === operatorId);
+    const vehicle = op?.vehicles.find(v => v._id === item?._id) || item || {};
+    return `
+      <div class="modal-overlay" id="modalOverlay">
+        <div class="modal">
+          <div class="modal-head">
+            <h2>Edit Vehicle — ${op?.name || ''}</h2>
+            <button type="button" id="modalClose">✕</button>
+          </div>
+          <form id="editForm" class="modal-body">
+            ${renderEditVehicleForm(vehicle)}
+            <p class="modal-error"></p>
+            <div class="modal-actions">
+              <button type="submit">Save Vehicle</button>
+              <button type="button" id="modalCancel">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+  }
+
   // Edit operator basic info
   if (mode === 'editInfo') {
     return `
@@ -648,7 +747,7 @@ function renderModal() {
       <div class="modal-overlay" id="modalOverlay">
         <div class="modal">
           <div class="modal-head">
-            <h2>Set Password — ${item.firstName} ${item.lastName}</h2>
+            <h2>Set Password — ${escapeHtml(item.firstName)} ${escapeHtml(item.lastName)}</h2>
             <button type="button" id="modalClose">✕</button>
           </div>
           <form id="editForm" class="modal-body">
@@ -913,8 +1012,8 @@ function renderAdminPassengers() {
     const isPending = item.status === 'pending';
     return `
       <tr>
-        <td>${item.firstName} ${item.lastName}</td>
-        <td>${item.email || ''}</td>
+        <td>${escapeHtml(item.firstName)} ${escapeHtml(item.lastName)}</td>
+        <td>${escapeHtml(item.email)}</td>
         <td><span class="status-badge ${isPending ? 'status-pending' : 'status-active'}">${item.status || 'active'}</span></td>
         <td>${item.tickets.length}</td>
         <td class="actions">
@@ -1008,10 +1107,10 @@ function renderAdminTickets() {
           <div style="position:absolute;top:calc(100% + 2px);left:16px;right:16px;background:#fff;border:1px solid #d9e0e7;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.12);z-index:10;max-height:200px;overflow-y:auto">
             ${state.ticketsResults.map(p => `
               <div data-select-tickets-passenger="${p._id}" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid #f0f4f8">
-                ${p.firstName} ${p.lastName}${p.email ? ' — ' + p.email : ''}
+                ${escapeHtml(p.firstName)} ${escapeHtml(p.lastName)}${p.email ? ' — ' + escapeHtml(p.email) : ''}
               </div>`).join('')}
           </div>` : ''}
-        ${tp ? `<p style="margin:6px 0 0;font-size:13px;color:#64748b">Viewing: <strong>${tp.firstName} ${tp.lastName}</strong>${tp.email ? ' — ' + tp.email : ''}</p>` : ''}
+        ${tp ? `<p style="margin:6px 0 0;font-size:13px;color:#64748b">Viewing: <strong>${escapeHtml(tp.firstName)} ${escapeHtml(tp.lastName)}</strong>${tp.email ? ' — ' + escapeHtml(tp.email) : ''}</p>` : ''}
       </div>
       ${tp
         ? renderTable(tickets, [
@@ -1113,8 +1212,8 @@ function renderDashboard() {
       <table><thead><tr><th>Name</th><th>Email</th><th>Actions</th></tr></thead><tbody>
         ${state.dashPending.map(p => `
           <tr>
-            <td>${p.firstName} ${p.lastName}</td>
-            <td>${p.email || '—'}</td>
+            <td>${escapeHtml(p.firstName)} ${escapeHtml(p.lastName)}</td>
+            <td>${escapeHtml(p.email || '—')}</td>
             <td class="actions"><button data-activate-passenger="${p._id}">Approve</button></td>
           </tr>`).join('')}
       </tbody></table>
@@ -1217,11 +1316,11 @@ function renderPassengerProfile() {
       <form id="profileForm" class="resource-form">
         <div class="form-grid">
           <label>First name</label>
-          <input type="text" name="firstName" value="${p.firstName || ''}" required />
+          <input type="text" name="firstName" value="${escapeHtml(p.firstName)}" required />
           <label>Last name</label>
-          <input type="text" name="lastName" value="${p.lastName || ''}" required />
+          <input type="text" name="lastName" value="${escapeHtml(p.lastName)}" required />
           <label>Email</label>
-          <input type="email" name="email" value="${p.email || ''}" />
+          <input type="email" name="email" value="${escapeHtml(p.email)}" />
         </div>
         <p class="form-msg"></p>
         <div class="form-submit"><button type="submit">Save profile</button></div>
@@ -1405,6 +1504,42 @@ app.addEventListener('click', async (event) => {
 
   if (target.dataset.addVehicle) {
     state.editModal = { mode: 'addVehicle', operatorId: target.dataset.addVehicle }; render(); return;
+  }
+
+  if (target.dataset.editDriver) {
+    const op = state.operators.find(o => o._id === target.dataset.operatorId);
+    const driver = op?.drivers.find(d => d._id === target.dataset.editDriver);
+    if (driver) { state.editModal = { mode: 'editDriver', operatorId: op._id, item: driver }; render(); }
+    return;
+  }
+
+  if (target.dataset.editVehicle) {
+    const op = state.operators.find(o => o._id === target.dataset.operatorId);
+    const vehicle = op?.vehicles.find(v => v._id === target.dataset.editVehicle);
+    if (vehicle) { state.editModal = { mode: 'editVehicle', operatorId: op._id, item: vehicle }; render(); }
+    return;
+  }
+
+  if (target.dataset.deleteDriver) {
+    const op = state.operators.find(o => o._id === target.dataset.operatorId);
+    const driver = op?.drivers.find(d => d._id === target.dataset.deleteDriver);
+    if (!driver || !op) return;
+    if (!window.confirm(`Remove driver "${driver.firstName} ${driver.lastName}"?`)) return;
+    const body = buildOperatorBody(op, { drivers: op.drivers.filter(d => d._id !== driver._id) });
+    try { await request(`/api/operators/${op._id}`, { method: 'PUT', body: JSON.stringify(body) }); await refresh(); }
+    catch (error) { toast(error.message, 'error'); }
+    return;
+  }
+
+  if (target.dataset.deleteVehicle) {
+    const op = state.operators.find(o => o._id === target.dataset.operatorId);
+    const vehicle = op?.vehicles.find(v => v._id === target.dataset.deleteVehicle);
+    if (!vehicle || !op) return;
+    if (!window.confirm(`Remove vehicle "${vehicle.registrationNumber}"?`)) return;
+    const body = buildOperatorBody(op, { vehicles: op.vehicles.filter(v => v._id !== vehicle._id) });
+    try { await request(`/api/operators/${op._id}`, { method: 'PUT', body: JSON.stringify(body) }); await refresh(); }
+    catch (error) { toast(error.message, 'error'); }
+    return;
   }
 
   if (target.id === 'lineFilterClear') { state.lineFilterOperatorId = ''; state.lineSearch = ''; state.pages.lines = 1; render(); return; }
@@ -1689,6 +1824,17 @@ app.addEventListener('submit', async (event) => {
         return;
       }
 
+      // Edit driver on existing operator
+      if (mode === 'editDriver') {
+        const op = state.operators.find(o => o._id === operatorId);
+        const updatedDriver = collectDriver(event.target);
+        if (!updatedDriver.firstName || !updatedDriver.lastName || !updatedDriver.licenseNumber) throw new Error('First name, last name and license are required.');
+        const body = buildOperatorBody(op, { drivers: op.drivers.map(d => d._id === item._id ? { ...d, ...updatedDriver, _id: d._id } : d) });
+        await request(`/api/operators/${operatorId}`, { method: 'PUT', body: JSON.stringify(body) });
+        state.editModal = null; await refresh(); toast('Driver updated');
+        return;
+      }
+
       // Add vehicle to existing operator
       if (mode === 'addVehicle') {
         const op = state.operators.find(o => o._id === operatorId);
@@ -1697,6 +1843,17 @@ app.addEventListener('submit', async (event) => {
         const body = buildOperatorBody(op, { vehicles: [...op.vehicles, newVehicle] });
         await request(`/api/operators/${operatorId}`, { method: 'PUT', body: JSON.stringify(body) });
         state.editModal = null; await refresh(); toast('Vehicle added');
+        return;
+      }
+
+      // Edit vehicle on existing operator
+      if (mode === 'editVehicle') {
+        const op = state.operators.find(o => o._id === operatorId);
+        const updatedVehicle = collectVehicle(event.target);
+        if (!updatedVehicle.registrationNumber) throw new Error('Registration number is required.');
+        const body = buildOperatorBody(op, { vehicles: op.vehicles.map(v => v._id === item._id ? { ...v, ...updatedVehicle, _id: v._id } : v) });
+        await request(`/api/operators/${operatorId}`, { method: 'PUT', body: JSON.stringify(body) });
+        state.editModal = null; await refresh(); toast('Vehicle updated');
         return;
       }
 
